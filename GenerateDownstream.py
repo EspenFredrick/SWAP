@@ -88,7 +88,7 @@ def process_event(e):
     # Get S/C distance. If not in file, use approximation.
     #print(f'Run {e+1} out of {len(event_list)}.')
     pyspedas.projects.omni.data(trange=[(date_start - timedelta(minutes=180)).strftime(FMT), date_stop.strftime(FMT)],
-                                    datatype='1min', level='hro2', time_clip=True)
+                                datatype='1min', level='hro2', time_clip=True, no_update=True)
     t = get('BZ_GSM')[0]
     omni = GS.regrid(t, {'Time':pd.to_datetime(get('BZ_GSM')[0],unit='s'),'BY_GSM': get('BY_GSM')[1], 'BZ_GSM': get('BZ_GSM')[1],
                              'IMF': get('IMF')[1], 'ts': get('Timeshift')[1],
