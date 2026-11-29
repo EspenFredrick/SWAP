@@ -76,11 +76,6 @@ def read_target(source, date_string, root='.'):
 
 # --------------------------------------------------------------------------- correlation
 
-def prediction_efficiency(model, reference):
-    """PE = 1 - sum((model - reference)^2) / sum((reference - mean(reference))^2)"""
-    return 1 - np.sum((model - reference) ** 2) / np.sum((reference - np.mean(reference)) ** 2)
-
-
 def _x_km(df, column, units):
     if column not in df.columns:
         return np.full(len(df), np.nan)
@@ -89,13 +84,12 @@ def _x_km(df, column, units):
 
 
 def correlate(artemis, target, variable='BZ_GSM', window=60, max_lag=30, min_lag=1,
-              step=1, compute_pe=True, min_valid_fraction=0.9,
+              step=1, min_valid_fraction=0.9,
               target_x_column='BSN', target_x_units='RE', artemis_x_column='XPOS'):
     """
     For each `window`-minute interval of `target` (advanced by `step` minutes), ARTEMIS
     is taken over the same interval shifted earlier by each lag in [min_lag, max_lag]
-    minutes. The lag with the largest Pearson r is kept, with the prediction
-    efficiencies at that lag.
+    minutes. The lag with the largest Pearson r is kept.
 
     ARTEMIS is matched to the target by timestamp. A (window, lag) pair is used only if
     at least `min_valid_fraction` of its points are non-NaN in both; otherwise NaN.
@@ -104,7 +98,6 @@ def correlate(artemis, target, variable='BZ_GSM', window=60, max_lag=30, min_lag
     Returns one DataFrame, one row per window:
       Start, Stop            first and last minute of the target window
       Pearson, best-lag      largest r and its lag (min)
-      PE_Artemis, PE_Omni    PE at that lag, with ARTEMIS / target as reference
       hourly-position        actual X separation ARTEMIS - target (km)
       hourly-velocity        mean target Vx (km/s)
       expected-arrival       flat-front travel time, separation / |Vx| (min)
@@ -130,8 +123,6 @@ def correlate(artemis, target, variable='BZ_GSM', window=60, max_lag=30, min_lag
         sl = slice(n, n + window)
         o = t_var[sl]
         r = np.full(len(lags), np.nan)
-        pe_a = np.full(len(lags), np.nan)
-        pe_o = np.full(len(lags), np.nan)
         for k in range(len(lags)):
             x = a_var[k, sl]
             good = np.isfinite(o) & np.isfinite(x)
@@ -141,28 +132,22 @@ def correlate(artemis, target, variable='BZ_GSM', window=60, max_lag=30, min_lag
             if np.std(og) == 0 or np.std(xg) == 0:
                 continue
             r[k] = np.corrcoef(og, xg)[0, 1]
-            if compute_pe:
-                pe_a[k] = prediction_efficiency(og, xg)
-                pe_o[k] = prediction_efficiency(xg, og)
 
         if np.all(np.isnan(r)):
-            best_r = best_lag = best_pe_a = best_pe_o = np.nan
+            best_r = best_lag = np.nan
         else:
             k = np.nanargmax(r)
-            best_r, best_lag, best_pe_a, best_pe_o = r[k], lags[k], pe_a[k], pe_o[k]
+            best_r, best_lag = r[k], lags[k]
 
         dx = np.nanmean(a_x[sl]) - np.nanmean(t_x[sl])
         vx = np.nanmean(t_vx[sl])
         expected = np.round(dx / abs(vx) / 60) if np.isfinite(dx) and np.isfinite(vx) else np.nan
         implied = abs(vx) * best_lag * 60
-        rows.append([t_time[n], t_time[n + window - 1], best_r, best_lag, best_pe_a, best_pe_o,
+        rows.append([t_time[n], t_time[n + window - 1], best_r, best_lag,
                      dx, vx, expected, implied, implied - dx, (implied - dx) / RE_KM,
                      abs(vx) * 60 / RE_KM])
 
-    cols = ['Start', 'Stop', 'Pearson', 'best-lag', 'PE_Artemis', 'PE_Omni',
+    cols = ['Start', 'Stop', 'Pearson', 'best-lag',
             'hourly-position', 'hourly-velocity', 'expected-arrival', 'implied-separation',
             'separation-difference', 'separation-difference-RE', 'lag-resolution-RE']
-    out = pd.DataFrame(rows, columns=cols)
-    if not compute_pe:
-        out = out.drop(columns=['PE_Artemis', 'PE_Omni'])
-    return out
+    return pd.DataFrame(rows, columns=cols)
